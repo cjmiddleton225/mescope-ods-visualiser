@@ -1,0 +1,392 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ME'scope ODS &amp; FRF Visualiser</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div class="loading-bar"><div class="loading-bar-fill" id="loadingFill"></div></div>
+
+  <div class="app">
+    <!-- Top Bar -->
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-icon">ODS</div>
+        <div>
+          <div class="brand-title">ME'scope Structure &amp; FRF Visualiser</div>
+          <div class="brand-sub">3D ODS Animation · Band Peak Summation · 180°-Safe Cleanup · Shape Table Export</div>
+        </div>
+      </div>
+
+      <div class="file-bar">
+        <label class="file-pill" id="pillStructure" title="Load ME'scope Spreadsheet Structure (.TXT)">
+          <span class="dot"></span>
+          <span>Structure</span>
+          <span class="meta" id="metaStructure">Not loaded</span>
+          <input type="file" id="inputStructure" accept=".txt,.TXT" hidden />
+        </label>
+
+        <label class="file-pill" id="pillFrf" title="Load ME'scope Spreadsheet Data Block FRF (.TXT)">
+          <span class="dot"></span>
+          <span>FRFs</span>
+          <span class="meta" id="metaFrf">Not loaded</span>
+          <input type="file" id="inputFrf" accept=".txt,.TXT" hidden />
+        </label>
+
+        <label class="file-pill" id="pillShapes" title="Optional: Import existing ME'scope Spreadsheet Shape Table (.TXT)">
+          <span class="dot"></span>
+          <span>Import Shapes</span>
+          <span class="meta" id="metaShapes">Optional</span>
+          <input type="file" id="inputShapes" accept=".txt,.TXT" hidden />
+        </label>
+
+        <label class="btn btn-primary btn-sm" title="Select one or more ME'scope .TXT files (auto-detects Structure, FRFs, and Shape Tables)">
+          Load Files...
+          <input type="file" id="inputMulti" accept=".txt,.TXT" multiple hidden />
+        </label>
+      </div>
+    </header>
+
+    <!-- Main Workspace -->
+    <main class="workspace">
+      <!-- Left Column: 3D Viewer + FRF Chart -->
+      <div class="left-col" id="leftCol">
+        <!-- 3D Structure Panel -->
+        <section class="panel" id="panel3d">
+          <div class="panel-header">
+            <div class="panel-title">3D Structure Animation</div>
+            <div class="toolbar-row">
+              <div class="seg" id="viewPresets">
+                <button data-view="iso" class="active">Iso</button>
+                <button data-view="top">Top</button>
+                <button data-view="front">Front</button>
+                <button data-view="side">Side</button>
+              </div>
+              <div class="seg" id="projMode">
+                <button data-proj="persp" class="active">Persp</button>
+                <button data-proj="ortho">Ortho</button>
+              </div>
+              <button class="btn btn-sm" id="btnResetCam">Reset View</button>
+              <div class="ctrl-group">
+                <span class="ctrl-label">Color</span>
+                <select id="selColorMode">
+                  <option value="disp" selected>Instant Disp</option>
+                  <option value="mag">Peak Mag</option>
+                  <option value="phase">Phase (°)</option>
+                  <option value="ref">Ref Zone</option>
+                </select>
+              </div>
+              <div class="ctrl-group">
+                <span class="ctrl-label">Zone</span>
+                <select id="selRefFilter">
+                  <option value="ALL">All Zones</option>
+                </select>
+              </div>
+              <label class="chk"><input type="checkbox" id="chkGhost" checked /> Undeformed</label>
+              <label class="chk"><input type="checkbox" id="chkNodes" checked /> Nodes</label>
+              <label class="chk"><input type="checkbox" id="chkVectors" /> Vectors</label>
+              <label class="chk" title="Visually interpolate unmeasured wireframe nodes from measured neighbors (does not alter exported DOFs)"><input type="checkbox" id="chkFillUnmeas" /> Fill Unmeas</label>
+            </div>
+          </div>
+
+          <div class="canvas-wrap" id="wrap3d">
+            <canvas id="canvas3d"></canvas>
+
+            <div class="empty-viewport-card" id="emptyCard3d">
+              <h2>Load ME'scope Spreadsheet Files</h2>
+              <p>
+                Drag &amp; drop exported <strong>Structure (.TXT)</strong>, <strong>FRF Data Block (.TXT)</strong>,
+                and/or <strong>Shape Table (.TXT)</strong> files anywhere on this window, or pick them below.
+              </p>
+              <div class="empty-viewport-actions">
+                <button class="btn btn-primary" id="btnEmptyLoadMulti">Select .TXT Files</button>
+                <button class="btn" id="btnEmptyLoadStruct">Load Structure</button>
+                <button class="btn" id="btnEmptyLoadFrf">Load FRFs</button>
+              </div>
+              <div class="privacy-note">100% client-side — your measurement files never leave your browser.</div>
+            </div>
+
+            <div class="hud-tl" id="hud3d">
+              <div class="hud-badge">
+                <span>Source:</span>
+                <span class="accent" id="hudSource">No data loaded</span>
+              </div>
+              <div class="hud-badge">
+                <span>Peak Disp:</span>
+                <strong id="hudPeak">—</strong>
+                <span>| Phase:</span>
+                <strong id="hudPhase">0°</strong>
+              </div>
+            </div>
+            <div class="hud-br">Left-drag: Rotate · Right/Shift-drag: Pan · Scroll: Zoom · Click node: Inspect DOF</div>
+            <div class="tooltip-float" id="tip3d"></div>
+          </div>
+
+          <div class="anim-bar">
+            <button class="btn btn-primary btn-sm" id="btnPlayPause" style="min-width:74px;">⏸ Pause</button>
+            <button class="btn btn-icon btn-sm" id="btnStepBack" title="Step -15°">◀</button>
+            <button class="btn btn-icon btn-sm" id="btnStepFwd" title="Step +15°">▶</button>
+
+            <div class="ctrl-group">
+              <span class="ctrl-label">Phase</span>
+              <input type="range" id="rngPhase" min="0" max="359" value="0" style="width:95px;" />
+              <span class="mono-val" id="valPhase">0°</span>
+            </div>
+
+            <div class="ctrl-group">
+              <span class="ctrl-label">Speed</span>
+              <input type="range" id="rngSpeed" min="0.1" max="4.0" step="0.1" value="1.0" style="width:76px;" />
+              <span class="mono-val" id="valSpeed">1.0 Hz</span>
+            </div>
+
+            <div class="ctrl-group">
+              <span class="ctrl-label">Scale</span>
+              <input type="range" id="rngScale" min="0.1" max="5.0" step="0.1" value="1.0" style="width:86px;" />
+              <span class="mono-val" id="valScale">1.0×</span>
+            </div>
+
+            <label class="chk" title="Auto-normalize scale to current shape max displacement">
+              <input type="checkbox" id="chkAutoScale" checked /> Auto-Norm
+            </label>
+          </div>
+        </section>
+
+        <!-- Horizontal Splitter -->
+        <div class="h-splitter" id="hSplitter" title="Drag to resize panels"></div>
+
+        <!-- FRF Plot Panel -->
+        <section class="panel" id="panelFrf">
+          <div class="panel-header">
+            <div class="panel-title">FRF Spectrum</div>
+            <div class="toolbar-row">
+              <div class="seg amber" id="selModeToggle">
+                <button data-mode="line" class="active">Single Line</button>
+                <button data-mode="band">Freq Band</button>
+              </div>
+
+              <div class="ctrl-group" id="lineInputGroup">
+                <span class="ctrl-label" id="lblLineFreqUnit">f (Hz)</span>
+                <input type="number" id="inpLineFreq" step="any" placeholder="0" />
+                <button class="btn btn-icon btn-sm" id="btnPrevBin" title="Previous bin (←)">◀</button>
+                <button class="btn btn-icon btn-sm" id="btnNextBin" title="Next bin (→)">▶</button>
+              </div>
+
+              <div class="ctrl-group" id="bandInputGroup" style="display:none;">
+                <span class="ctrl-label">Band</span>
+                <input type="number" id="inpBandF1" step="any" placeholder="f1" />
+                <span class="ctrl-label">–</span>
+                <input type="number" id="inpBandF2" step="any" placeholder="f2" />
+                <span class="ctrl-label" id="lblBandFreqUnit">Hz</span>
+              </div>
+
+              <button class="btn btn-amber btn-sm" id="btnAddShape" disabled>+ Add to Shape Table</button>
+            </div>
+          </div>
+
+          <!-- Axis & Trace Controls -->
+          <div class="frf-subbar">
+            <div class="toolbar-row">
+              <div class="ctrl-group">
+                <span class="ctrl-label" id="lblXAxisCtrl">X (Hz)</span>
+                <div class="seg" id="xScaleToggle">
+                  <button data-scale="linear" class="active">Lin</button>
+                  <button data-scale="log">Log</button>
+                </div>
+                <input type="number" id="inpXMin" step="any" placeholder="Min" title="X Axis Min" />
+                <span class="ctrl-label">–</span>
+                <input type="number" id="inpXMax" step="any" placeholder="Max" title="X Axis Max" />
+                <button class="btn btn-sm" id="btnAutoX" title="Reset X limits">Auto</button>
+              </div>
+
+              <div class="ctrl-group">
+                <span class="ctrl-label" id="lblYAxisCtrl">Y</span>
+                <div class="seg" id="yScaleToggle">
+                  <button data-scale="linear">Lin</button>
+                  <button data-scale="log" class="active">Log</button>
+                </div>
+                <input type="text" id="inpYMin" style="width:68px;font-family:var(--mono);" placeholder="Min" title="Y Axis Min (e.g. 1e-7)" />
+                <span class="ctrl-label">–</span>
+                <input type="text" id="inpYMax" style="width:68px;font-family:var(--mono);" placeholder="Max" title="Y Axis Max (e.g. 0.1)" />
+                <button class="btn btn-sm" id="btnAutoY" title="Auto-fit Y to current X range">Auto</button>
+              </div>
+            </div>
+
+            <div class="toolbar-row">
+              <div class="ctrl-group" id="zoomPresetGroup">
+                <span class="ctrl-label">Zoom</span>
+                <button class="btn btn-sm" data-xfrac="0.1" id="btnZoomLow">Low</button>
+                <button class="btn btn-sm" data-xfrac="0.25" id="btnZoomMid">Mid</button>
+                <button class="btn btn-sm" data-xfrac="1.0" id="btnZoomFull">Full</button>
+              </div>
+              <label class="chk"><input type="checkbox" id="chkPlotRms" checked /> RMS</label>
+              <label class="chk"><input type="checkbox" id="chkPlotMax" checked /> Max</label>
+              <label class="chk"><input type="checkbox" id="chkPlotMean" /> Mean</label>
+              <label class="chk"><input type="checkbox" id="chkPlotCloud" /> Sample DOFs</label>
+              <select id="selPlotDof" style="max-width:140px;" title="Overlay a specific DOF trace">
+                <option value="-1">Trace: None</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="canvas-wrap" id="wrapFrf">
+            <canvas id="canvasFrf"></canvas>
+            <div class="tooltip-float" id="tipFrf"></div>
+          </div>
+        </section>
+      </div>
+
+      <!-- Right Column: Active Selection + Shape Table Builder + DOF Readout -->
+      <aside class="right-col">
+        <div class="panel-header">
+          <div class="panel-title">Shape Table Builder</div>
+          <button class="btn btn-green btn-sm" id="btnExportShapes" disabled>⬇ Export Shape Table.TXT</button>
+        </div>
+
+        <!-- Live Selection / Band Computation Box -->
+        <div class="band-summary-box">
+          <div class="summary-grid">
+            <div class="stat-card">
+              <div class="k">Shape Freq</div>
+              <div class="v accent" id="statFreq">—</div>
+            </div>
+            <div class="stat-card">
+              <div class="k">Peak Disp (Max DOF)</div>
+              <div class="v amber" id="statPeakDisp">—</div>
+            </div>
+            <div class="stat-card">
+              <div class="k">Selection</div>
+              <div class="v" id="statSelection">—</div>
+            </div>
+            <div class="stat-card">
+              <div class="k">Peak DOF</div>
+              <div class="v" id="statPeakDof">—</div>
+            </div>
+          </div>
+
+          <div class="method-row">
+            <div class="method-field">
+              <label>Band Amplitude Sum</label>
+              <select id="selSumMethod">
+                <option value="complex" selected>Complex Sum (Vector ΣZ)</option>
+                <option value="magsum">Magnitude Sum (Σ|Z|, Peak φ)</option>
+                <option value="rss">RSS Energy (√Σ|Z|²)</option>
+              </select>
+            </div>
+            <div class="method-field">
+              <label>Band Frequency (Peaks)</label>
+              <select id="selFreqMethod">
+                <option value="amp_weighted" selected>Amp-Weighted Peak Avg</option>
+                <option value="pow_weighted">Power-Weighted Peak Avg</option>
+                <option value="unweighted">Unweighted Peak Avg</option>
+                <option value="centroid">RMS Spectrum Centroid</option>
+                <option value="rms_peak">RMS Max Peak</option>
+              </select>
+            </div>
+          </div>
+        </div>
+
+        <!-- Spatial Phase Smoothing / Shape Cleanup -->
+        <div class="cleanup-box">
+          <div class="cleanup-head">
+            <h3>Shape Cleanup (180°-Safe)</h3>
+            <span class="mpc-pill" id="mpcReadout" title="Modal Phase Collinearity (1.0 = pure standing wave with 0°/180° phase)">MPC: —</span>
+          </div>
+
+          <div class="method-row">
+            <div class="method-field" style="grid-column: 1 / -1;">
+              <select id="selSmoothMode" title="Choose spatial phase/shape smoothing method preserving 180° out-of-phase lobes">
+                <option value="off" selected>Off (Raw Shape)</option>
+                <option value="axial2phi">Spatial Axial Phase (2φ, 180°-safe)</option>
+                <option value="complex_gauss">Spatial Complex Gaussian (Re/Im)</option>
+                <option value="spatial_real">Spatial Smooth + Real-Normal (0°/180°)</option>
+                <option value="real_normal">Real-Normal Snap (Principal 0°/180°)</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="cleanup-sliders" id="cleanupParams" style="opacity:0.45;pointer-events:none;">
+            <div class="slider-field">
+              <div class="slider-field-top">
+                <span>Radius</span>
+                <span id="valSmoothRadius">2.5</span>
+              </div>
+              <input type="range" id="rngSmoothRadius" min="0.5" max="8.0" step="0.25" value="2.5" />
+            </div>
+            <div class="slider-field">
+              <div class="slider-field-top">
+                <span>Strength</span>
+                <span id="valSmoothStrength">100%</span>
+              </div>
+              <input type="range" id="rngSmoothStrength" min="0" max="100" step="5" value="100" />
+            </div>
+            <div class="slider-field">
+              <div class="slider-field-top">
+                <span>Passes</span>
+                <span id="valSmoothPasses">1</span>
+              </div>
+              <input type="range" id="rngSmoothPasses" min="1" max="5" step="1" value="1" />
+            </div>
+            <div class="cleanup-checks" style="align-content:center;">
+              <label class="chk" title="Keep each DOF's raw peak magnitude (smooth phase only)"><input type="checkbox" id="chkKeepMag" checked /> Keep Mag</label>
+              <label class="chk" title="Only smooth among DOFs sharing the same reference accelerometer"><input type="checkbox" id="chkSameRef" checked /> Same Ref</label>
+            </div>
+          </div>
+        </div>
+
+        <!-- Saved Shapes List -->
+        <div class="shapes-section">
+          <div class="section-bar">
+            <h3>Saved Shapes (<span id="shapeCount">0</span>)</h3>
+            <div class="toolbar-row">
+              <button class="btn btn-sm" id="btnAnimateLive" title="Return 3D animation to live FRF selection">Live FRF</button>
+              <button class="btn btn-sm" id="btnClearShapes" disabled>Clear</button>
+            </div>
+          </div>
+          <div class="shape-list" id="shapeList">
+            <div class="empty-state">
+              Load FRF data, select a single frequency line or drag a band, then click <strong>+ Add to Shape Table</strong>.
+            </div>
+          </div>
+        </div>
+
+        <!-- Active Shape DOF Table -->
+        <div class="dof-section">
+          <div class="section-bar">
+            <h3>Active Shape DOFs</h3>
+            <input type="text" id="inpDofSearch" placeholder="Filter DOF..." style="width:125px;font-size:11px;" />
+          </div>
+          <div class="dof-table-wrap">
+            <table class="dof-table">
+              <thead>
+                <tr>
+                  <th data-sort="dof">DOF</th>
+                  <th data-sort="mag" id="thDofMag">Mag</th>
+                  <th data-sort="phase">Phase (°)</th>
+                  <th data-sort="pkFreq" id="thDofPkFreq">Pk Freq</th>
+                </tr>
+              </thead>
+              <tbody id="dofTableBody">
+                <tr><td colspan="4" style="text-align:center;color:var(--text-2);padding:16px;">Load FRF or Shape Table data to inspect DOFs</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </aside>
+    </main>
+  </div>
+
+  <!-- Drag & Drop Overlay -->
+  <div class="drop-overlay" id="dropOverlay">
+    <div class="drop-box">
+      <h2>Drop ME'scope .TXT Files Here</h2>
+      <p>Automatically detects Structure, FRF Data Block, and Shape Table files.<br/>You can drop one or multiple files at once.</p>
+    </div>
+  </div>
+
+  <div class="toast" id="toast"></div>
+
+  <script src="app.js"></script>
+</body>
+</html>

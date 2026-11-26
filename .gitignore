@@ -1,0 +1,11 @@
+# Never commit measurement data files
+*.TXT
+*.txt
+Structure/
+FRFs/
+Shapes/
+
+# OS / Editor files
+.DS_Store
+Thumbs.db
+.vscode/
